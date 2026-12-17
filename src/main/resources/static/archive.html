@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản lý lưu trữ - TDS</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <aside id="sidebar" class="sidebar"></aside>
+    <div class="main-wrapper">
+      <header id="topbar" class="topbar"></header>
+      <main class="content">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><div class="card-title">Cấu hình quy chuẩn định danh &amp; số hóa</div></div>
+            <form id="settingsForm">
+              <div class="form-group">
+                <label class="form-label">Cấu trúc mã hồ sơ chuẩn</label>
+                <input id="codePattern" type="text" class="input w-full" placeholder="HS-{PREFIX}-{YEAR}-{SEQ}">
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label">Độ phân giải tối thiểu (DPI)</label>
+                  <input id="minDpi" type="number" min="72" class="input w-full">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Định dạng tệp chuẩn</label>
+                  <input id="allowedFormats" type="text" class="input w-full" placeholder="PDF, JPG, PNG, TIFF">
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">Lưu cấu hình</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div class="card-title">Thêm danh mục &amp; Ánh xạ vị trí kệ kho</div></div>
+            <form id="categoryForm">
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label">Tiền tố mã *</label>
+                  <input id="catPrefix" type="text" class="input w-full" placeholder="VD: PL">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Tên danh mục *</label>
+                  <input id="catName" type="text" class="input w-full" placeholder="VD: Pháp lý">
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Vị trí kệ kho vật lý *</label>
+                <input id="catShelf" type="text" class="input w-full" placeholder="VD: Kệ F1 - Tầng 2">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Mô tả</label>
+                <input id="catDesc" type="text" class="input w-full" placeholder="Mô tả phạm vi tài liệu...">
+              </div>
+              <button type="submit" class="btn btn-primary">+ Thêm danh mục</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div class="card-title">Danh mục lưu trữ &amp; Vị trí kệ kho vật lý</div></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tiền tố</th>
+                  <th>Tên danh mục</th>
+                  <th>Vị trí kệ kho</th>
+                  <th>Mô tả</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="categoriesTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div class="card-title">Tra cứu kho lưu trữ chính thức (Đã duyệt &amp; Lưu trữ)</div></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã hồ sơ</th>
+                  <th>Tên hồ sơ</th>
+                  <th>Danh mục</th>
+                  <th>Vị trí kệ kho</th>
+                  <th>Ngày số hóa</th>
+                  <th>Tệp lưu trữ</th>
+                </tr>
+              </thead>
+              <tbody id="approvedTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    async function init() {
+      const user = await TDS.initLayout('Quản lý lưu trữ', ['MANAGER', 'ADMIN']);
+      if (!user) return;
+      await loadArchive();
+    }
+
+    async function loadArchive() {
+      const res = await TDS.api('/api/archive');
+      document.getElementById('codePattern').value = res.settings.codePattern || 'HS-{PREFIX}-{YEAR}-{SEQ}';
+      document.getElementById('minDpi').value = res.settings.minDpi || 300;
+      document.getElementById('allowedFormats').value = res.settings.allowedFormats || 'PDF, JPG, PNG, TIFF';
+
+      const catTbody = document.getElementById('categoriesTbody');
+      catTbody.innerHTML = res.categories.map(c => `
+        <tr>
+          <td><strong>${TDS.esc(c.prefix)}</strong></td>
+          <td>${TDS.esc(c.name)}</td>
+          <td>${TDS.esc(c.shelfLocation)}</td>
+          <td>${TDS.esc(c.description || '')}</td>
+          <td><button class="btn btn-danger btn-sm" onclick="deleteCategory(${c.id})">Xóa</button></td>
+        </tr>
+      `).join('');
+
+      const appTbody = document.getElementById('approvedTbody');
+      appTbody.innerHTML = res.approvedRecords.length === 0
+        ? `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:24px;">Chưa có hồ sơ nào nhập kho lưu trữ chính thức.</td></tr>`
+        : res.approvedRecords.map(r => `
+          <tr>
+            <td><strong>${TDS.esc(r.code)}</strong></td>
+            <td>${TDS.esc(r.name)}</td>
+            <td>${TDS.esc(r.categoryName)}</td>
+            <td>${TDS.esc(r.shelfLocation)}</td>
+            <td>${TDS.esc(r.digitizedDate)}</td>
+            <td>${r.files && r.files.length > 0 ? `<a class="btn btn-outline btn-sm" href="/api/digitize/download/${r.files[0].id}">Tải tệp</a>` : 'Không có'}</td>
+          </tr>
+        `).join('');
+    }
+
+    document.getElementById('settingsForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await TDS.api('/api/archive/settings', {
+          method: 'PUT',
+          body: JSON.stringify({
+            codePattern: document.getElementById('codePattern').value.trim(),
+            minDpi: Number(document.getElementById('minDpi').value),
+            allowedFormats: document.getElementById('allowedFormats').value.trim()
+          })
+        });
+        TDS.toast(res.message);
+      } catch (err) {
+        TDS.toast(err.message, 'error');
+      }
+    });
+
+    document.getElementById('categoryForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await TDS.api('/api/archive/categories', {
+          method: 'POST',
+          body: JSON.stringify({
+            prefix: document.getElementById('catPrefix').value.trim(),
+            name: document.getElementById('catName').value.trim(),
+            shelfLocation: document.getElementById('catShelf').value.trim(),
+            description: document.getElementById('catDesc').value.trim()
+          })
+        });
+        TDS.toast(res.message);
+        e.target.reset();
+        await loadArchive();
+      } catch (err) {
+        TDS.toast(err.message, 'error');
+      }
+    });
+
+    async function deleteCategory(id) {
+      try {
+        const res = await TDS.api(`/api/archive/categories/${id}`, { method: 'DELETE' });
+        TDS.toast(res.message);
+        await loadArchive();
+      } catch (err) {
+        TDS.toast(err.message, 'error');
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kiểm duyệt hồ sơ - TDS</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <aside id="sidebar" class="sidebar"></aside>
+    <div class="main-wrapper">
+      <header id="topbar" class="topbar"></header>
+      <main class="content">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Hàng đợi hồ sơ Chờ kiểm duyệt</div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã hồ sơ</th>
+                  <th>Tên hồ sơ</th>
+                  <th>Danh mục</th>
+                  <th>Cán bộ số hóa</th>
+                  <th>Tệp đính kèm</th>
+                  <th>Trạng thái</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="pendingTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Lịch sử đã kiểm duyệt / Yêu cầu chỉnh sửa</div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã hồ sơ</th>
+                  <th>Tên hồ sơ</th>
+                  <th>Trạng thái</th>
+                  <th>Nhận xét kiểm duyệt</th>
+                </tr>
+              </thead>
+              <tbody id="historyTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal Đối chiếu & Duyệt -->
+  <div id="reviewModal" class="modal-backdrop">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div class="modal-title">Đối chiếu chỉ mục &amp; Kiểm duyệt bản Scan</div>
+        <button class="modal-close" onclick="TDS.closeModal('reviewModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="reviewInfo"></div>
+        <div class="form-group" style="margin-top:16px;">
+          <label class="form-label">Nhận xét / Lý do sai sót (Bắt buộc nếu Trả lại chỉnh sửa)</label>
+          <textarea id="reviewNoteInput" class="textarea w-full" rows="3" placeholder="Nhập nhận xét chất lượng bản scan (VD: Mờ trang 4, nghiêng lề, thiếu trang...)"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="TDS.closeModal('reviewModal')">Đóng</button>
+        <button class="btn btn-warning" onclick="submitReject()">Trả lại chỉnh sửa</button>
+        <button class="btn btn-success" onclick="submitApprove()">Phê duyệt lưu trữ</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    let pendingList = [];
+    let currentReviewId = null;
+
+    async function init() {
+      const user = await TDS.initLayout('Kiểm duyệt hồ sơ', ['STAFF', 'ADMIN']);
+      if (!user) return;
+      await loadQueue();
+    }
+
+    async function loadQueue() {
+      const res = await TDS.api('/api/review');
+      pendingList = res.pending;
+
+      const pBody = document.getElementById('pendingTbody');
+      pBody.innerHTML = pendingList.length === 0
+        ? `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:24px;">Không có hồ sơ nào đang chờ kiểm duyệt.</td></tr>`
+        : pendingList.map(r => `
+          <tr>
+            <td><strong>${TDS.esc(r.code)}</strong></td>
+            <td>${TDS.esc(r.name)}</td>
+            <td>${TDS.esc(r.categoryName)}</td>
+            <td>${TDS.esc(r.staffName)}</td>
+            <td>${r.files && r.files.length > 0 ? TDS.esc(r.files[0].fileName) : 'Chưa có tệp'}</td>
+            <td>${TDS.statusBadge(r.status)}</td>
+            <td><button class="btn btn-primary btn-sm" onclick="openReviewModal(${r.id})">Đối chiếu &amp; Duyệt</button></td>
+          </tr>
+        `).join('');
+
+      const hBody = document.getElementById('historyTbody');
+      hBody.innerHTML = res.history.length === 0
+        ? `<tr><td colspan="4" style="text-align:center;color:#64748b;padding:20px;">Chưa có lịch sử kiểm duyệt.</td></tr>`
+        : res.history.map(r => `
+          <tr>
+            <td><strong>${TDS.esc(r.code)}</strong></td>
+            <td>${TDS.esc(r.name)}</td>
+            <td>${TDS.statusBadge(r.status)}</td>
+            <td>${TDS.esc(r.reviewNote || 'Đạt tiêu chuẩn')}</td>
+          </tr>
+        `).join('');
+    }
+
+    function openReviewModal(id) {
+      const r = pendingList.find(x => x.id === id);
+      if (!r) return;
+      currentReviewId = id;
+      document.getElementById('reviewNoteInput').value = '';
+
+      const filesHtml = r.files && r.files.length > 0
+        ? r.files.map(f => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px;margin-top:8px;">
+            <div>
+              <strong>${TDS.esc(f.fileName)}</strong>
+              <div style="font-size:12px;color:#64748b;">Độ phân giải: ${TDS.esc(f.resolutionDpi)} | Số trang: ${f.pageCount} | Dung lượng: ${TDS.esc(f.fileSize)} | Bản gốc: ${TDS.esc(f.originalCondition)}</div>
+            </div>
+            <a class="btn btn-outline btn-sm" href="/api/digitize/download/${f.id}">Tải tệp kiểm tra</a>
+          </div>`).join('')
+        : '<div style="color:#b91c1c;">Chưa có tệp bản scan đính kèm!</div>';
+
+      document.getElementById('reviewInfo').innerHTML = `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+          <div><strong>Mã hồ sơ:</strong> ${TDS.esc(r.code)}</div>
+          <div><strong>Danh mục:</strong> ${TDS.esc(r.categoryName)}</div>
+          <div><strong>Ngày số hóa:</strong> ${TDS.esc(r.digitizedDate)}</div>
+          <div><strong>Cán bộ thực hiện:</strong> ${TDS.esc(r.staffName)}</div>
+        </div>
+        <div style="margin-bottom:8px;"><strong>Tên hồ sơ:</strong> ${TDS.esc(r.name)}</div>
+        <div style="margin-bottom:12px;"><strong>Ghi chú bàn giao:</strong> ${TDS.esc(r.note || 'Không có')}</div>
+        <div><strong>Tệp bản scan đối chiếu:</strong>${filesHtml}</div>
+      `;
+      TDS.openModal('reviewModal');
+    }
+
+    async function submitApprove() {
+      if (!currentReviewId) return;
+      try {
+        const res = await TDS.api(`/api/review/${currentReviewId}/approve`, {
+          method: 'POST',
+          body: JSON.stringify({ reviewNote: document.getElementById('reviewNoteInput').value.trim() })
+        });
+        TDS.toast(res.message);
+        TDS.closeModal('reviewModal');
+        await loadQueue();
+      } catch (err) {
+        TDS.toast(err.message, 'error');
+      }
+    }
+
+    async function submitReject() {
+      if (!currentReviewId) return;
+      const reason = document.getElementById('reviewNoteInput').value.trim();
+      if (!reason) {
+        TDS.toast('Vui lòng nhập nhận xét / lý do sai sót trước khi trả lại chỉnh sửa!', 'error');
+        return;
+      }
+      try {
+        const res = await TDS.api(`/api/review/${currentReviewId}/reject`, {
+          method: 'POST',
+          body: JSON.stringify({ reviewNote: reason })
+        });
+        TDS.toast(res.message);
+        TDS.closeModal('reviewModal');
+        await loadQueue();
+      } catch (err) {
+        TDS.toast(err.message, 'error');
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

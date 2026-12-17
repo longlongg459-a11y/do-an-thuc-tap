@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Đăng nhập - Hệ thống Quản lý Hồ sơ Số hóa TDS</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="login-page">
+  <div class="login-card">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:22px;">
+      <div class="brand-logo" style="width:44px;height:44px;font-size:18px;">TDS</div>
+      <div>
+        <h1 style="font-size:20px;font-weight:800;color:#0f172a;">Hệ thống Hồ sơ Số hóa TDS</h1>
+        <p style="font-size:13px;color:#64748b;">Đăng nhập để truy cập phân hệ theo vai trò</p>
+      </div>
+    </div>
+
+    <div id="loginError" style="display:none;background:#fee2e2;color:#b91c1c;padding:10px 12px;border-radius:7px;font-size:13px;margin-bottom:14px;font-weight:500;"></div>
+
+    <form id="loginForm">
+      <div class="form-group">
+        <label class="form-label" for="username">Tên đăng nhập (Username)</label>
+        <input id="username" type="text" class="input w-full" placeholder="Nhập tên đăng nhập..." autocomplete="username">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="password">Mật khẩu</label>
+        <input id="password" type="password" class="input w-full" placeholder="Nhập mật khẩu..." autocomplete="current-password">
+      </div>
+      <button type="submit" class="btn btn-primary w-full" style="padding:11px;font-size:15px;margin-top:6px;">
+        Đăng nhập hệ thống
+      </button>
+    </form>
+
+    <div class="demo-box">
+      <div style="font-size:12.5px;font-weight:600;color:#475569;">Chọn nhanh tài khoản dùng thử theo vai trò:</div>
+      <div class="demo-grid">
+        <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('manager','123456')">Quản lý (MANAGER)</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('admin','123456')">Quản trị (ADMIN)</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('staff','123456')">Nhân viên (STAFF)</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    function fillDemo(u, p) {
+      document.getElementById('username').value = u;
+      document.getElementById('password').value = p;
+      document.getElementById('loginError').style.display = 'none';
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('loginError');
+      errBox.style.display = 'none';
+
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value.trim();
+      if (!username || !password) {
+        errBox.textContent = 'Vui lòng nhập đầy đủ Tên đăng nhập và Mật khẩu!';
+        errBox.style.display = 'block';
+        return;
+      }
+
+      try {
+        const res = await TDS.api('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ username, password })
+        });
+        TDS.toast(res.message);
+        setTimeout(() => { window.location.href = res.redirectUrl; }, 350);
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.style.display = 'block';
+      }
+    });
+  </script>
+</body>
+</html>

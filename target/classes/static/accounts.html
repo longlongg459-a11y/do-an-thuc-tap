@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản lý tài khoản - TDS</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <aside id="sidebar" class="sidebar"></aside>
+    <div class="main-wrapper">
+      <header id="topbar" class="topbar"></header>
+      <main class="content">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Danh sách tài khoản &amp; Phân quyền hệ thống</div>
+            <button class="btn btn-primary" onclick="openAddUser()">+ Thêm tài khoản mới</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tên đăng nhập</th>
+                  <th>Họ và tên</th>
+                  <th>Email</th>
+                  <th>Phòng ban</th>
+                  <th>Vai trò</th>
+                  <th>Trạng thái</th>
+                  <th style="width:240px;">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="accountsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal Thêm / Sửa Tài khoản -->
+  <div id="userModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <div id="userModalTitle" class="modal-title">Thêm tài khoản mới</div>
+        <button class="modal-close" onclick="TDS.closeModal('userModal')">&times;</button>
+      </div>
+      <form id="userForm">
+        <div class="modal-body">
+          <input type="hidden" id="uId">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Họ và tên *</label>
+              <input id="uFullName" type="text" class="input w-full">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tên đăng nhập *</label>
+              <input id="uUsername" type="text" class="input w-full">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Email *</label>
+              <input id="uEmail" type="email" class="input w-full">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Vai trò phân quyền *</label>
+              <select id="uRole" class="select w-full">
+                <option value="STAFF">Nhân viên (STAFF)</option>
+                <option value="MANAGER">Quản lý (MANAGER)</option>
+                <option value="ADMIN">Quản trị viên (ADMIN)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Phòng ban</label>
+              <input id="uDepartment" type="text" class="input w-full">
+            </div>
+            <div class="form-group">
+              <label class="form-label" id="uPasswordLabel">Mật khẩu *</label>
+              <input id="uPassword" type="password" class="input w-full" placeholder="Nhập mật khẩu...">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="TDS.closeModal('userModal')">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu tài khoản</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Xác nhận xóa tài khoản -->
+  <div id="delUserModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title">Xác nhận xóa tài khoản</div>
+        <button class="modal-close" onclick="TDS.closeModal('delUserModal')">&times;</button>
+      </div>
+      <div class="modal-body" id="delUserText">Bạn có chắc chắn muốn xóa tài khoản này?</div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="TDS.closeModal('delUserModal')">Hủy</button>
+        <button class="btn btn-danger" onclick="confirmDeleteUser()">Xóa tài khoản</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    let allUsers = [];
+    let delUserId = null;
+
+    async function init() {
+      const user = await TDS.initLayout('Quản lý tài khoản', ['ADMIN']);
+      if (!user) return;
+      await loadAccounts();
+    }
+
+    async function loadAccounts() {
+      const res = await TDS.api('/api/accounts');
+      allUsers = res.data;
+      const tbody = document.getElementById('accountsTbody');
+      tbody.innerHTML = allUsers.map(u => {
+        const isSelf = TDS.user && TDS.user.id === u.id;
+        const statusBadge = u.status === 'ACTIVE'
+          ? '<span class="badge badge-active">Hoạt động</span>'
+          : '<span class="badge badge-locked">Đã khóa</span>';
+        return `
+          <tr>
+            <td><strong>${TDS.esc(u.username)}</strong></td>
+            <td>${TDS.esc(u.fullName)}</td>
+            <td>${TDS.esc(u.email)}</td>
+            <td>${TDS.esc(u.department)}</td>
+            <td><span class="user-role">${TDS.esc(u.role)}</span></td>
+            <td>${statusBadge}</td>
+            <td>
+              <button class="btn btn-outline btn-sm" onclick="openEditUser(${u.id})">Sửa</button>
+              <button class="btn btn-warning btn-sm" ${isSelf ? 'disabled title="Không thể tự khóa tài khoản đang đăng nhập"' : ''} onclick="toggleLock(${u.id})">
+                ${u.status === 'ACTIVE' ? 'Khóa' : 'Mở khóa'}
+              </button>
+              <button class="btn btn-danger btn-sm" ${isSelf ? 'disabled title="Không thể tự xóa tài khoản đang đăng nhập"' : ''} onclick="askDeleteUser(${u.id}, '${TDS.esc(u.username)}')">Xóa</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openAddUser() {
+      document.getElementById('userModalTitle').textContent = 'Thêm tài khoản mới';
+      document.getElementById('uId').value = '';
+      document.getElementById('uFullName').value = '';
+      document.getElementById('uUsername').value = '';
+      document.getElementById('uUsername').disabled = false;
+      document.getElementById('uEmail').value = '';
+      document.getElementById('uRole').value = 'STAFF';
+      document.getElementById('uDepartment').value = '';
+      document.getElementById('uPassword').value = '';
+      document.getElementById('uPasswordLabel').textContent = 'Mật khẩu *';
+      TDS.openModal('userModal');
+    }
+
+    function openEditUser(id) {
+      const u = allUsers.find(x => x.id === id);
+      if (!u) return;
+      document.getElementById('userModalTitle').textContent = 'Chỉnh sửa & Phân quyền: ' + u.username;
+      document.getElementById('uId').value = u.id;
+      document.getElementById('uFullName').value = u.fullName;
+      document.getElementById('uUsername').value = u.username;
+      document.getElementById('uUsername').disabled = true;
+      document.getElementById('uEmail').value = u.email;
+      document.getElementById('uRole').value = u.role;
+      document.getElementById('uDepartment').value = u.department || '';
+      document.getElementById('uPassword').value = '';
+      document.getElementById('uPasswordLabel').textContent = 'Mật khẩu mới (để trống nếu không đổi)';
+      TDS.openModal('userModal');
+    }
+
+    document.getElementById('userForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('uId').value;
+      const payload = {
+        fullName: document.getElementById('uFullName').value.trim(),
+        username: document.getElementById('uUsername').value.trim(),
+        email: document.getElementById('uEmail').value.trim(),
+        role: document.getElementById('uRole').value,
+        department: document.getElementById('uDepartment').value.trim(),
+        password: document.getElementById('uPassword').value.trim()
+      };
+      try {
+        const res = await TDS.api(id ? `/api/accounts/${id}` : '/api/accounts', {
+          method: id ? 'PUT' : 'POST',
+          body: JSON.stringify(payload)
+        });
+        TDS.toast(res.message);
+        TDS.closeModal('userModal');
+        await loadAccounts();
+      } catch (err) {
+        TDS.toast(err.message, 'error');
+      }
+    });
+
+    async function toggleLock(id) {
+      try {
+        const res = await TDS.api(`/api/accounts/${id}/toggle-status`, { method: 'PATCH' });
+        TDS.toast(res.message);
+        await loadAccounts();
+      } catch (err) {
+        TDS.toast(err.message, 'error');
+      }
+    }
+
+    function askDeleteUser(id, username) {
+      delUserId = id;
+      document.getElementById('delUserText').textContent = `Bạn có chắc chắn muốn xóa tài khoản "${username}"?`;
+      TDS.openModal('delUserModal');
+    }
+
+    async function confirmDeleteUser() {
+      if (!delUserId) return;
+      try {
+        const res = await TDS.api(`/api/accounts/${delUserId}`, { method: 'DELETE' });
+        TDS.toast(res.message);
+        TDS.closeModal('delUserModal');
+        await loadAccounts();
+      } catch (err) {
+        TDS.toast(err.message, 'error');
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

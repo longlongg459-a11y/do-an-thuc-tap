@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản lý số hóa tài liệu - TDS</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <aside id="sidebar" class="sidebar"></aside>
+    <div class="main-wrapper">
+      <header id="topbar" class="topbar"></header>
+      <main class="content">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Tiếp nhận tệp bản Scan & Khai báo thông số kỹ thuật</div>
+          </div>
+          <form id="digitizeForm">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label">Chọn bộ hồ sơ cần gắn tệp *</label>
+                <select id="recordSelect" class="select w-full"></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Tên tệp chuẩn hóa *</label>
+                <input id="normalizedName" type="text" class="input w-full" placeholder="VD: HS-HD-2026-005_HopDongScan">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label">Tệp bản scan (PDF / JPG / PNG / TIFF) *</label>
+                <input id="scanFile" type="file" class="input w-full" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Độ phân giải (DPI) *</label>
+                <select id="resolutionDpi" class="select w-full">
+                  <option value="300 DPI">300 DPI (Chuẩn lưu trữ)</option>
+                  <option value="400 DPI">400 DPI (Chất lượng cao)</option>
+                  <option value="600 DPI">600 DPI (Siêu nét)</option>
+                  <option value="200 DPI">200 DPI</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label">Số trang *</label>
+                <input id="pageCount" type="number" min="1" value="10" class="input w-full">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Tình trạng bản gốc *</label>
+                <select id="originalCondition" class="select w-full">
+                  <option value="Nguyên vẹn">Nguyên vẹn</option>
+                  <option value="Tốt">Tốt</option>
+                  <option value="Hơi nhăn góc">Hơi nhăn góc</option>
+                  <option value="Ố vàng / Mờ chữ">Ố vàng / Mờ chữ</option>
+                </select>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary">Hoàn tất số hóa &amp; Gắn tệp</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Danh sách tệp tài liệu điện tử đã số hóa</div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã hồ sơ</th>
+                  <th>Tên tệp chuẩn hóa</th>
+                  <th>Độ phân giải</th>
+                  <th>Số trang</th>
+                  <th>Dung lượng</th>
+                  <th>Tình trạng gốc</th>
+                  <th>Trạng thái hồ sơ</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="filesTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    async function init() {
+      const user = await TDS.initLayout('Quản lý số hóa tài liệu', ['STAFF', 'ADMIN']);
+      if (!user) return;
+      await Promise.all([loadRecordOptions(), loadFiles()]);
+    }
+
+    async function loadRecordOptions() {
+      const res = await TDS.api('/api/records');
+      const sel = document.getElementById('recordSelect');
+      sel.innerHTML = '';
+      res.data.forEach(r => {
+        sel.innerHTML += `<option value="${r.id}">${TDS.esc(r.code)} - ${TDS.esc(r.name)} (${TDS.esc(r.status)})</option>`;
+      });
+      if (res.data.length > 0) {
+        document.getElementById('normalizedName').value = res.data[0].code + '_BanScan';
+      }
+      sel.addEventListener('change', () => {
+        const chosen = res.data.find(x => String(x.id) === sel.value);
+        if (chosen) document.getElementById('normalizedName').value = chosen.code + '_BanScan';
+      });
+    }
+
+    async function loadFiles() {
+      const res = await TDS.api('/api/digitize');
+      const tbody = document.getElementById('filesTbody');
+      if (res.data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#64748b;padding:24px;">Chưa có tệp số hóa nào.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = res.data.map(f => `
+        <tr>
+          <td><strong>${TDS.esc(f.recordCode)}</strong></td>
+          <td>${TDS.esc(f.fileName)}</td>
+          <td>${TDS.esc(f.resolutionDpi)}</td>
+          <td>${f.pageCount}</td>
+          <td>${TDS.esc(f.fileSize)}</td>
+          <td>${TDS.esc(f.originalCondition)}</td>
+          <td>${TDS.statusBadge(f.recordStatus)}</td>
+          <td><a class="btn btn-outline btn-sm" href="/api/digitize/download/${f.id}">Tải về</a></td>
+        </tr>
+      `).join('');
+    }
+
+    document.getElementById('digitizeForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fileInput = document.getElementById('scanFile');
+      const normalizedName = document.getElementById('normalizedName').value.trim();
+      if (!fileInput.files || fileInput.files.length === 0) {
+        TDS.toast('Vui lòng chọn tệp bản scan để tải lên!', 'error');
+        return;
+      }
+      if (!normalizedName) {
+        TDS.toast('Vui lòng nhập tên tệp chuẩn hóa!', 'error');
+        return;
+      }
+
+      const fd = new FormData();
+      fd.append('recordId', document.getElementById('recordSelect').value);
+      fd.append('normalizedName', normalizedName);
+      fd.append('resolutionDpi', document.getElementById('resolutionDpi').value);
+      fd.append('pageCount', document.getElementById('pageCount').value);
+      fd.append('originalCondition', document.getElementById('originalCondition').value);
+      fd.append('file', fileInput.files[0]);
+
+      try {
+        const res = await TDS.api('/api/digitize/upload', { method: 'POST', body: fd });
+        TDS.toast(res.message);
+        fileInput.value = '';
+        await Promise.all([loadRecordOptions(), loadFiles()]);
+      } catch (err) {
+        TDS.toast(err.message, 'error');
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>

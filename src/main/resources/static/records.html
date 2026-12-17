@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản lý hồ sơ - TDS</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <aside id="sidebar" class="sidebar"></aside>
+    <div class="main-wrapper">
+      <header id="topbar" class="topbar"></header>
+      <main class="content">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Danh sách hồ sơ, sổ sách số hóa</div>
+            <button class="btn btn-primary" onclick="openAddModal()">+ Thêm hồ sơ mới</button>
+          </div>
+
+          <div class="toolbar">
+            <input id="searchInput" type="text" class="input" style="flex:1;min-width:220px;" placeholder="Tìm kiếm theo mã hồ sơ hoặc tên hồ sơ...">
+            <select id="categoryFilter" class="select">
+              <option value="">Tất cả danh mục</option>
+            </select>
+            <select id="statusFilter" class="select">
+              <option value="">Tất cả trạng thái</option>
+              <option value="Đang xử lý">Đang xử lý</option>
+              <option value="Chờ kiểm duyệt">Chờ kiểm duyệt</option>
+              <option value="Đã duyệt & Lưu trữ">Đã duyệt & Lưu trữ</option>
+              <option value="Yêu cầu chỉnh sửa">Yêu cầu chỉnh sửa</option>
+            </select>
+            <button class="btn btn-outline" onclick="loadRecords()">Tìm kiếm</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã hồ sơ</th>
+                  <th>Tên hồ sơ</th>
+                  <th>Danh mục</th>
+                  <th>Ngày số hóa</th>
+                  <th>Cán bộ phụ trách</th>
+                  <th>Trạng thái</th>
+                  <th style="width:220px;">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="recordsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal Thêm / Sửa Hồ sơ -->
+  <div id="recordModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <div id="recordModalTitle" class="modal-title">Thêm hồ sơ mới</div>
+        <button class="modal-close" onclick="TDS.closeModal('recordModal')">&times;</button>
+      </div>
+      <form id="recordForm">
+        <div class="modal-body">
+          <input type="hidden" id="recId">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Mã hồ sơ *</label>
+              <input id="recCode" type="text" class="input w-full" placeholder="VD: HS-HC-2026-007">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Danh mục lưu trữ *</label>
+              <select id="recCategory" class="select w-full"></select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Tên hồ sơ, sổ sách *</label>
+            <input id="recName" type="text" class="input w-full" placeholder="Nhập tên đầy đủ của hồ sơ...">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Ngày số hóa</label>
+            <input id="recDate" type="date" class="input w-full">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Ghi chú</label>
+            <textarea id="recNote" class="textarea w-full" rows="3" placeholder="Tình trạng hồ sơ, ghi chú bổ sung..."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="TDS.closeModal('recordModal')">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu hồ sơ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Xem chi tiết -->
+  <div id="detailModal" class="modal-backdrop">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div class="modal-title">Chi tiết hồ sơ số hóa</div>
+        <button class="modal-close" onclick="TDS.closeModal('detailModal')">&times;</button>
+      </div>
+      <div id="detailBody" class="modal-body"></div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="TDS.closeModal('detailModal')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Xác nhận xóa -->
+  <div id="deleteModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title">Xác nhận xóa hồ sơ</div>
+        <button class="modal-close" onclick="TDS.closeModal('deleteModal')">&times;</button>
+      </div>
+      <div class="modal-body" id="deleteText">Bạn có chắc chắn muốn xóa hồ sơ này?</div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="TDS.closeModal('deleteModal')">Hủy</button>
+        <button class="btn btn-danger" onclick="confirmDelete()">Xóa hồ sơ</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script>
+    let allCategories = [];
+    let allRecords = [];
+    let deleteTargetId = null;
+
+    async function init() {
+      const user = await TDS.initLayout('Quản lý hồ sơ', ['STAFF', 'ADMIN']);
+      if (!user) return;
+      await loadCategories();
+      await loadRecords();
+      document.getElementById('searchInput').addEventListener('input', loadRecords);
+      document.getElementById('categoryFilter').addEventListener('change', loadRecords);
+      document.getElementById('statusFilter').addEventListener('change', loadRecords);
+    }
+
+    async function loadCategories() {
+      const res = await TDS.api('/api/categories');
+      allCategories = res.data;
+      const filterEl = document.getElementById('categoryFilter');
+      const formEl = document.getElementById('recCategory');
+      allCategories.forEach(c => {
+        filterEl.innerHTML += `<option value="${c.id}">${TDS.esc(c.name)} (${TDS.esc(c.prefix)})</option>`;
+        formEl.innerHTML += `<option value="${c.id}">${TDS.esc(c.name)} (${TDS.esc(c.prefix)})</option>`;
+      });
+    }
+
+    async function loadRecords() {
+      const q = encodeURIComponent(document.getElementById('searchInput').value.trim());
+      const categoryId = document.getElementById('categoryFilter').value;
+      const status = encodeURIComponent(document.getElementById('statusFilter').value);
+      const res = await TDS.api(`/api/records?q=${q}&categoryId=${categoryId}&status=${status}`);
+      allRecords = res.data;
+
+      const tbody = document.getElementById('recordsTbody');
+      if (allRecords.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:24px;">Không tìm thấy hồ sơ nào phù hợp.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = allRecords.map(r => `
+        <tr>
+          <td><strong>${TDS.esc(r.code)}</strong></td>
+          <td>${TDS.esc(r.name)}</td>
+          <td>${TDS.esc(r.categoryName)}</td>
+          <td>${TDS.esc(r.digitizedDate)}</td>
+          <td>${TDS.esc(r.staffName)}</td>
+          <td>${TDS.statusBadge(r.status)}</td>
+          <td>
+            <button class="btn btn-outline btn-sm" onclick="viewDetail(${r.id})">Chi tiết</button>
+            <button class="btn btn-outline btn-sm" onclick="openEditModal(${r.id})">Sửa</button>
+            <button class="btn btn-danger btn-sm" onclick="askDelete(${r.id}, '${TDS.esc(r.code)}')">Xóa</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function openAddModal() {
+      document.getElementById('recordModalTitle').textContent = 'Thêm hồ sơ mới';
+      document.getElementById('recId').value = '';
+      document.getElementById('recCode').value = '';
+      document.getElementById('recName').value = '';
+      document.getElementById('recDate').value = new Date().toISOString().slice(0, 10);
+      document.getElementById('recNote').value = '';
+      if (allCategories.length > 0) document.getElementById('recCategory').value = allCategories[0].id;
+      TDS.openModal('recordModal');
+    }
+
+    function openEditModal(id) {
+      const r = allRecords.find(x => x.id === id);
+      if (!r) return;
+      document.getElementById('recordModalTitle').textContent = 'Chỉnh sửa hồ sơ ' + r.code;
+      document.getElementById('recId').value = r.id;
+      document.getElementById('recCode').value = r.code;
+      document.getElementById('recCategory').value = r.categoryId;
+      document.getElementById('recName').value = r.name;
+      document.getElementById('recDate').value = r.digitizedDate;
+      document.getElementById('recNote').value = r.note || '';
+      TDS.openModal('recordModal');
+    }
+
+    document.getElementById('recordForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('recId').value;
+      const payload = {
+        code: document.getElementById('recCode').value.trim(),
+        categoryId: document.getElementById('recCategory').value,
+        name: document.getElementById('recName').value.trim(),
+        digitizedDate: document.getElementById('recDate').value,
+        note: document.getElementById('recNote').value.trim()
+      };
+      if (!payload.code || !payload.name) {
+        TDS.toast('Vui lòng nhập đầy đủ Mã hồ sơ và Tên hồ sơ!', 'error');
+        return;
+      }
+      try {
+        const res = await TDS.api(id ? `/api/records/${id}` : '/api/records', {
+          method: id ? 'PUT' : 'POST',
+          body: JSON.stringify(payload)
+        });
+        TDS.toast(res.message);
+        TDS.closeModal('recordModal');
+        await loadRecords();
+      } catch (err) {
+        TDS.toast(err.message, 'error');
+      }
+    });
+
+    function viewDetail(id) {
+      const r = allRecords.find(x => x.id === id);
+      if (!r) return;
+      const filesHtml = r.files && r.files.length > 0
+        ? r.files.map(f => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border:1px solid #e2e8f0;border-radius:7px;margin-top:6px;">
+            <div>
+              <strong>${TDS.esc(f.fileName)}</strong>
+              <div style="font-size:12px;color:#64748b;">${TDS.esc(f.resolutionDpi)} • ${f.pageCount} trang • ${TDS.esc(f.fileSize)} • Bản gốc: ${TDS.esc(f.originalCondition)}</div>
+            </div>
+            <a class="btn btn-outline btn-sm" href="/api/digitize/download/${f.id}">Tải về</a>
+          </div>`).join('')
+        : '<div style="color:#64748b;font-size:13px;">Chưa gắn tệp bản scan nào.</div>';
+
+      document.getElementById('detailBody').innerHTML = `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+          <div><strong>Mã hồ sơ:</strong> ${TDS.esc(r.code)}</div>
+          <div><strong>Trạng thái:</strong> ${TDS.statusBadge(r.status)}</div>
+          <div><strong>Danh mục:</strong> ${TDS.esc(r.categoryName)}</div>
+          <div><strong>Vị trí kệ kho:</strong> ${TDS.esc(r.shelfLocation)}</div>
+          <div><strong>Ngày số hóa:</strong> ${TDS.esc(r.digitizedDate)}</div>
+          <div><strong>Cán bộ phụ trách:</strong> ${TDS.esc(r.staffName)}</div>
+        </div>
+        <div style="margin-bottom:10px;"><strong>Tên hồ sơ:</strong> ${TDS.esc(r.name)}</div>
+        <div style="margin-bottom:10px;"><strong>Ghi chú:</strong> ${TDS.esc(r.note || 'Không có')}</div>
+        ${r.reviewNote ? `<div style="padding:10px;background:#fef3c7;border-radius:7px;margin-bottom:12px;"><strong>Phản hồi kiểm duyệt:</strong> ${TDS.esc(r.reviewNote)}</div>` : ''}
+        <div><strong>Tệp bản scan đính kèm:</strong>${filesHtml}</div>
+      `;
+      TDS.openModal('detailModal');
+    }
+
+    function askDelete(id, code) {
+      deleteTargetId = id;
+      document.getElementById('deleteText').textContent = `Bạn có chắc chắn muốn xóa hồ sơ "${code}" và toàn bộ tệp đính kèm?`;
+      TDS.openModal('deleteModal');
+    }
+
+    async function confirmDelete() {
+      if (!deleteTargetId) return;
+      try {
+        const res = await TDS.api(`/api/records/${deleteTargetId}`, { method: 'DELETE' });
+        TDS.toast(res.message);
+        TDS.closeModal('deleteModal');
+        await loadRecords();
+      } catch (err) {
+        TDS.toast(err.message, 'error');
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
